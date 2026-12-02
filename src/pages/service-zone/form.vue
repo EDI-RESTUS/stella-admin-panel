@@ -1285,7 +1285,8 @@
                 <VaInput
                   v-if="tpl.hasToOverride"
                   v-model="restaurantData.emailSettings.templates[tpl.key]._toOverrideRaw"
-                  label="To Override (comma-separated emails)"
+                  :label="tpl.toOverrideLabel || 'To Override (comma-separated emails)'"
+                  :messages="tpl.toOverrideHint ? [tpl.toOverrideHint] : []"
                   placeholder="admin@example.com, ops@example.com"
                 />
               </div>
@@ -2194,7 +2195,7 @@ export default {
           templates: {
             registrationConfirmation: { subject: '', html: '' },
             orderConfirmation: { subject: '', html: '' },
-            complaintReceived: { subject: '', html: '' },
+            complaintReceived: { subject: '', html: '', toOverride: [], _toOverrideRaw: '' },
             careerApplicationReceived: { subject: '', html: '' },
             winmaxFailureAlert: { subject: '', html: '', toOverride: [], _toOverrideRaw: '' },
             officeWelcome: { subject: '', text: '', html: '' },
@@ -2251,7 +2252,12 @@ export default {
           vars: ['{{orderNo}}'],
           subjectPlaceholder: 'Complaint received - Order {{orderNo}}',
           htmlPlaceholder: '<div>We received your complaint regarding order {{orderNo}}.</div>',
-          hasToOverride: false,
+          // The shop's contact form (apps/websites that send the outlet id)
+          // is e-mailed to these addresses; backend sendComplaintEmail.
+          hasToOverride: true,
+          toOverrideLabel: 'Contact form goes to (comma-separated emails)',
+          toOverrideHint:
+            'Empty: info@papajohns.com.cy and orders@papajohns.com.cy. App versions that do not send the shop yet also go there.',
         },
         {
           key: 'careerApplicationReceived',
@@ -3191,7 +3197,7 @@ export default {
             const tplDefaults = {
               registrationConfirmation: { subject: '', html: '' },
               orderConfirmation: { subject: '', html: '' },
-              complaintReceived: { subject: '', html: '' },
+              complaintReceived: { subject: '', html: '', toOverride: [], _toOverrideRaw: '' },
               careerApplicationReceived: { subject: '', html: '' },
               winmaxFailureAlert: { subject: '', html: '', toOverride: [], _toOverrideRaw: '' },
               officeWelcome: { subject: '', text: '', html: '' },
@@ -3208,8 +3214,10 @@ export default {
               }
             })
             // Convert toOverride array → comma-separated raw string for the UI
-            const wfa = res.emailSettings.templates.winmaxFailureAlert
-            wfa._toOverrideRaw = Array.isArray(wfa.toOverride) ? wfa.toOverride.join(', ') : ''
+            for (const key of ['winmaxFailureAlert', 'complaintReceived']) {
+              const t = res.emailSettings.templates[key]
+              t._toOverrideRaw = Array.isArray(t.toOverride) ? t.toOverride.join(', ') : ''
+            }
             // Strip outer <div>…</div> wrapper added on save so the textarea shows clean inner content
             const stripOuterDiv = (html) => {
               if (!html) return ''
@@ -3791,7 +3799,15 @@ export default {
               ...unmanagedTemplates,
               registrationConfirmation: mapTpl('registrationConfirmation'),
               orderConfirmation: mapTpl('orderConfirmation'),
-              complaintReceived: mapTpl('complaintReceived'),
+              // The contact form's addresses: before this field was shown, a
+              // save dropped them (only subject + html went back).
+              complaintReceived: {
+                ...mapTpl('complaintReceived'),
+                toOverride: (tpl.complaintReceived?._toOverrideRaw || '')
+                  .split(',')
+                  .map((e) => e.trim())
+                  .filter(Boolean),
+              },
               careerApplicationReceived: mapTpl('careerApplicationReceived'),
               winmaxFailureAlert: {
                 ...mapTpl('winmaxFailureAlert'),
