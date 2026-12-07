@@ -591,6 +591,23 @@
                   </span>
                 </div>
               </div>
+              <!-- One menu per shop (China Spice Group): the outlet holds the menus
+                   of several brands and each shop (delivery zone) shows its own —
+                   the categories name their shops, and the backend refuses the
+                   Winmax import. Top-level outlet field, shown only for an outlet
+                   whose document already carries it (the group outlet: set when
+                   it was created) and sent only when changed, so every other
+                   outlet's form and save are exactly as before. -->
+              <div v-if="shopMenusShown" class="w-full mt-6">
+                <VaSwitch
+                  v-model="restaurantData.shopMenus"
+                  :label="t('outletForm.shopMenus.label')"
+                  left-label
+                  size="small"
+                  class="whitespace-nowrap"
+                />
+                <div class="va-text-secondary text-xs mt-1">{{ t('outletForm.shopMenus.hint') }}</div>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-8 w-full mt-4">
@@ -1970,6 +1987,11 @@ export default {
       // skipTablesInUse as loaded (or defaulted on create); the save sends it
       // only when it differs.
       skipTablesInUseSnapshot: false,
+      // shopMenus (one menu per shop) as loaded; the save sends it only when it
+      // differs. Its switch is shown only for an outlet whose document carries
+      // the key (shopMenusShown, set by the load).
+      shopMenusSnapshot: false,
+      shopMenusShown: false,
       fillingPublicHolidays: false,
       // [{ text, value }] of this outlet's live categories, for the
       // "New products category" select.
@@ -2036,6 +2058,8 @@ export default {
         // Table numbers pass over tables still in use (top-level for the same
         // reason); sent only when changed, so an outlet left off never gets the key.
         skipTablesInUse: false,
+        // One menu per shop (top-level); sent only when changed.
+        shopMenus: false,
         // Stella POS receipt (printed by the handheld; '' / '' / '' = none)
         posReceiptHeader: '',
         posReceiptFooter: '',
@@ -3117,6 +3141,11 @@ export default {
             // Skip tables still in use: outlets saved before the field existed
             // have no key; absent (or anything but true) means off.
             res.skipTablesInUse = res.skipTablesInUse === true
+            // One menu per shop: only the group outlet carries the key (true,
+            // or false / null once switched off), and only its form shows the
+            // switch; absent (or anything but true) means off.
+            this.shopMenusShown = Object.prototype.hasOwnProperty.call(res, 'shopMenus')
+            res.shopMenus = res.shopMenus === true
             res.posReceiptHeader = res.posReceiptHeader || ''
             res.posReceiptFooter = res.posReceiptFooter || ''
             res.posReceiptVatPercent =
@@ -3245,6 +3274,7 @@ export default {
             this.snapshotOrderingHours()
             this.snapshotFutureOrderDispatch()
             this.snapshotSkipTablesInUse()
+            this.snapshotShopMenus()
             this.fetchNewProductsCategories()
           }
           this.loading = false
@@ -3378,6 +3408,50 @@ export default {
     changedSkipTablesInUse() {
       const current = this.currentSkipTablesInUse()
       return current === this.skipTablesInUseSnapshot ? {} : { skipTablesInUse: current }
+    },
+    /** "One menu per shop" as the save sends it (anything but true is off). */
+    currentShopMenus() {
+      return this.restaurantData.shopMenus === true
+    },
+    /** Re-taken after every load and every successful save, like the skip-tables snapshot. */
+    snapshotShopMenus() {
+      this.shopMenusSnapshot = this.currentShopMenus()
+    },
+    /**
+     * `{ shopMenus }` when the switch changed since the snapshot, else `{}`: an
+     * outlet loaded without the key and saved without touching the switch sends
+     * no shopMenus, so other brands' saved outlets never get the key.
+     */
+    changedShopMenus() {
+      const current = this.currentShopMenus()
+      return current === this.shopMenusSnapshot ? {} : { shopMenus: current }
+    },
+    /**
+     * Save guard: switching "One menu per shop" off (an outlet loaded with it
+     * on, i.e. the group outlet) is confirmed first, since the Winmax import
+     * comes back and an item code used twice is refused again. Every other
+     * save passes without a question.
+     */
+    shopMenusTurnOffConfirmed() {
+      if (!this.shopMenusSnapshot || this.currentShopMenus()) return true
+      return window.confirm(this.t('outletForm.shopMenus.turnOffConfirm'))
+    },
+    /**
+     * After a save that changed "One menu per shop": the panel's own copy of
+     * the outlet (the navbar's outlet list, which the Categories, Articles and
+     * Delivery Zones pages read the switch from, see useShopMenus) takes the
+     * new value at once instead of at the navbar's next outlet list. No request.
+     */
+    applyShopMenusToStore(value) {
+      const id = String(this.restaurantId || '')
+      if (!id) return
+      const items = Array.isArray(this.serviceStore.items) ? this.serviceStore.items : []
+      const entry = items.find((o) => o && o._id === id)
+      if (entry) entry.shopMenus = value
+      const details = this.serviceStore.restDetails
+      if (details && typeof details === 'object' && !Array.isArray(details) && details._id === id) {
+        details.shopMenus = value
+      }
     },
     /**
      * Save guard: false (with a toast) while "refuse online orders" is on but the
@@ -3840,6 +3914,8 @@ export default {
         Object.assign(data, this.changedFutureOrderDispatch())
         // Skip tables still in use likewise (off = not sent).
         Object.assign(data, this.changedSkipTablesInUse())
+        // One menu per shop likewise (off = not sent).
+        Object.assign(data, this.changedShopMenus())
         const url = import.meta.env.VITE_API_BASE_URL
         console.log(url)
         try {
@@ -3858,6 +3934,7 @@ export default {
       if (this.$refs.form.validate()) {
         if (!this.enforceOpeningTimesSaveAllowed()) return
         if (!this.winmaxStockSyncSaveAllowed()) return
+        if (!this.shopMenusTurnOffConfirmed()) return
         const data = removeNulls(this.createPayload())
         const url = import.meta.env.VITE_API_BASE_URL
         delete data.name
@@ -3875,6 +3952,9 @@ export default {
         // Skip tables still in use: only when changed, so other brands' saved
         // outlets never get the key.
         Object.assign(data, this.changedSkipTablesInUse())
+        // One menu per shop: only when changed, likewise.
+        const shopMenusChange = this.changedShopMenus()
+        Object.assign(data, shopMenusChange)
 
         let response
         try {
@@ -3895,6 +3975,9 @@ export default {
           this.snapshotOrderingHours()
           this.snapshotFutureOrderDispatch()
           this.snapshotSkipTablesInUse()
+          this.snapshotShopMenus()
+          // The pages that read the switch from the navbar's outlet list follow it at once.
+          if ('shopMenus' in shopMenusChange) this.applyShopMenusToStore(shopMenusChange.shopMenus)
           if (this.$route.name === 'admin-update-outlet') {
             this.$router.push({ name: 'list' })
           }

@@ -7,9 +7,13 @@ import { useUsersStore } from '@/stores/users'
 import FileUpload from '@/components/file-uploader/FileUpload.vue'
 import axios from 'axios'
 import { Funnel, Columns3, Import, Plus, Search, CirclePlus, Pencil, Copy } from 'lucide-vue-next'
+import { useShopMenus } from '@/composables/useShopMenus'
 
 const usersStore = useUsersStore()
 const isSupervisor = computed(() => (usersStore.userDetails as any)?.role === 'supervisor')
+// One menu per shop (useShopMenus): the backend refuses the Winmax import for
+// such an outlet (409), so its Import button gives way to a note.
+const { shopMenus } = useShopMenus()
 const props = defineProps({
   items: {
     type: Array,
@@ -652,13 +656,16 @@ const tryEdit = (cb: () => void) => {
 
         <!-- Import Button -->
         <button
-          v-if="!isSupervisor"
+          v-if="!isSupervisor && !shopMenus"
           class="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.97] transition-all duration-200 shadow-sm hover:shadow-md h-10 w-10 md:w-auto md:h-auto"
           @click="onImportClick"
         >
           <Import class="w-4 h-4" />
           <span class="hidden md:inline">Import</span>
         </button>
+        <span v-else-if="!isSupervisor" class="max-w-[260px] text-xs leading-snug text-slate-500 dark:text-slate-400">
+          The Winmax import is off for this outlet: each shop's menu is managed here.
+        </span>
 
         <!-- Add Article Button -->
         <button

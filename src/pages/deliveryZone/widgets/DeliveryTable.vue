@@ -7,6 +7,7 @@ import { useUsersStore } from '@/stores/users'
 import PostCodeModal from '../modals/PostCodeModal.vue'
 import EditDeliveryZoneModal from '../modals/EditDeliveryZoneModal.vue'
 import { summary as hoursSummary } from '@/services/openingTimes'
+import { brandLabel, useShopMenus } from '@/composables/useShopMenus'
 import axios from 'axios'
 
 const usersStore = useUsersStore()
@@ -47,6 +48,15 @@ const columns = defineVaDataTableColumns([
   { label: 'Active', key: 'isActive', sortable: false },
   { label: 'Actions', key: 'actions', sortable: false },
 ])
+// One menu per shop (useShopMenus): the shop's brand, a column (after the
+// name) of such an outlet only; every other outlet's table is as before.
+const { shopMenus } = useShopMenus()
+const tableColumns = computed(() => {
+  if (!shopMenus.value) return columns
+  const at = columns.findIndex((c) => c.key === 'name') + 1
+  return [...columns.slice(0, at), { label: 'Brand', key: 'brandKey', sortable: false }, ...columns.slice(at)]
+})
+const rowBrand = (row: any) => brandLabel(row?.brandKey)
 
 const IsActive = ref(true)
 
@@ -192,7 +202,7 @@ const items = toRef(props, 'items')
       </div>
     </div>
     <VaDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :items="items"
       :loading="$props.loading"
       :style="{
@@ -283,6 +293,13 @@ const items = toRef(props, 'items')
           >
             {{ hoursSummary(rowData.openingTimes) }}
           </div>
+        </div>
+      </template>
+      <!-- The shop's brand (column of an outlet with one menu per shop only). -->
+      <template #cell(brandKey)="{ rowData }">
+        <div class="table-cell-content" title="The shop's brand — change it with the edit button">
+          <VaBadge v-if="rowBrand(rowData)" :text="rowBrand(rowData)" color="info" />
+          <span v-else class="text-gray-400">None</span>
         </div>
       </template>
       <template #cell(deliveryCharge)="{ rowData }">

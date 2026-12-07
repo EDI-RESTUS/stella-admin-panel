@@ -8,6 +8,7 @@ import { useServiceStore } from '@/stores/services'
 import EditCategoryModal from './modals/EditCategoryModal.vue'
 import ImportCategoryModal from './modals/ImportCategoryModal.vue'
 import axios from 'axios'
+import { fetchShopZones, useShopMenus, type ShopZonesStatus } from '@/composables/useShopMenus'
 const isEditCategoryModalOpen = ref(false)
 const categoriesStore = useCategoryStore()
 const { init } = useToast()
@@ -101,6 +102,35 @@ watch(
   { immediate: true },
 )
 
+// One menu per shop (useShopMenus): the outlet's shops, for the form's Shops
+// select and the list's Shops column. Loaded for such an outlet only, so every
+// other outlet's page sends exactly the requests it always did.
+const { shopMenus } = useShopMenus()
+const shopZones = ref<any[]>([])
+// Where the shops are: 'loading' until they are in, then 'ready' (a category's
+// shop id the outlet no longer has is then an unknown shop), or 'failed'.
+const shopZonesStatus = ref<ShopZonesStatus>('loading')
+let shopZonesLoad = 0
+const loadShopZones = async () => {
+  const outletId = serviceStore.selectedRest
+  const load = ++shopZonesLoad
+  shopZones.value = []
+  shopZonesStatus.value = 'loading'
+  if (!shopMenus.value || !outletId) return
+  try {
+    const zones = await fetchShopZones(outletId)
+    // Only the latest load counts: a late answer (another outlet picked since) is dropped.
+    if (load !== shopZonesLoad) return
+    shopZones.value = zones
+    shopZonesStatus.value = 'ready'
+  } catch (err) {
+    if (load !== shopZonesLoad) return
+    shopZonesStatus.value = 'failed'
+    init({ message: 'Failed to load the shops (delivery zones)', color: 'danger' })
+  }
+}
+watch([() => serviceStore.selectedRest, shopMenus], loadShopZones, { immediate: true })
+
 async function deleteCategory(payload) {
   const data = {
     id: payload._id,
@@ -147,6 +177,9 @@ const isImportCategoryModalOpen = ref(false)
           :loading="isLoading"
           :sort-by="sortBy"
           :sort-order="sortOrder"
+          :shop-menus="shopMenus"
+          :shop-zones="shopZones"
+          :shop-zones-status="shopZonesStatus"
           @sortBy="updateSortBy"
           @sortingOrder="updateSortOrder"
           @deleteCategory="deleteCategory"
@@ -161,6 +194,9 @@ const isImportCategoryModalOpen = ref(false)
     <EditCategoryModal
       v-if="isEditCategoryModalOpen"
       :selected-category="selectedCategory"
+      :shop-menus="shopMenus"
+      :shop-zones="shopZones"
+      :shop-zones-status="shopZonesStatus"
       @cancel="(isEditCategoryModalOpen = false), (selectedCategory = ''), getCategories(serviceStore.selectedRest)"
     />
     <ImportCategoryModal v-if="isImportCategoryModalOpen" @cancel="closeImportCategoryModal" />

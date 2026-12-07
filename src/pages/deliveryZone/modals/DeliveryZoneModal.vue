@@ -21,6 +21,13 @@
           type="number"
         />
       </div>
+      <!-- One menu per shop (such an outlet only): the shop's brand, sent only when one is chosen. -->
+      <div v-if="shopMenus" class="mt-4">
+        <VaSelect v-model="brandKey" label="Brand" :options="brandChoices" value-by="value" class="max-w-[300px]" />
+        <div class="va-text-secondary text-xs mt-1">
+          The shop's brand. Shops of different brands may list the same postal code.
+        </div>
+      </div>
       <div class="grid grid-cols-2 gap-4 mt-4">
         <VaInput v-model="formData.terminalNumber" label="Terminal No." placeholder="Terminal No." type="number" />
         <VaInput
@@ -87,6 +94,7 @@ import axios from 'axios'
 import { validators } from '@/services/utils'
 import { useServiceStore } from '@/stores/services'
 import { useForm, useToast } from 'vuestic-ui'
+import { NO_BRAND, brandOptions, useShopMenus } from '@/composables/useShopMenus'
 
 const emits = defineEmits(['cancel'])
 const props = defineProps({
@@ -124,6 +132,12 @@ const formData = ref({
   isActive: true,
 })
 
+// One menu per shop (useShopMenus): the shop's brand, kept apart from formData
+// so that every other outlet's body is exactly as it was.
+const { shopMenus } = useShopMenus()
+const brandKey = ref(NO_BRAND)
+const brandChoices = brandOptions()
+
 const ccToRules = computed(() => [
   (v: number) => {
     const from = Number(formData.value.ccFromTable)
@@ -155,6 +169,10 @@ const submit = async () => {
     if (!data.assetId) {
       delete data.assetId
     }
+    // The shop's brand: only for such an outlet, and only when one is chosen.
+    if (shopMenus.value && brandKey.value !== NO_BRAND) {
+      data.brandKey = brandKey.value
+    }
 
     const url: any = import.meta.env.VITE_API_BASE_URL
 
@@ -164,8 +182,17 @@ const submit = async () => {
         init({ message: "You've successfully updated", color: 'success' })
       } else {
         delete data._id
-        await axios.post(`${url}/deliveryZones`, data)
-        init({ message: "You've successfully created", color: 'success' })
+        const response = await axios.post(`${url}/deliveryZones`, data)
+        // A chosen brand is read back from the created zone, as the edit form
+        // reads it back: a backend without the field answers 201 and drops it.
+        if (data.brandKey && response?.data?.data?.brandKey !== data.brandKey) {
+          init({
+            message: 'The shop was created without its brand: the server did not keep it (is the backend up to date?)',
+            color: 'warning',
+          })
+        } else {
+          init({ message: "You've successfully created", color: 'success' })
+        }
       }
 
       emits('cancel')
