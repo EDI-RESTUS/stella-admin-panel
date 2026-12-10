@@ -103,10 +103,10 @@ export async function getPromotionCodeCardsInfo(promotionId) {
 /**
  * 9. Code cards (PDF): the file itself, as a Blob
  */
-export async function downloadPromotionCodeCards(promotionId, { itemName, unusedOnly }) {
+export async function downloadPromotionCodeCards(promotionId, { itemName, unusedOnly, codeStyle = 'qr' }) {
   try {
     const res = await axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/pdf`, {
-      params: { itemName, unusedOnly },
+      params: { itemName, unusedOnly, codeStyle },
       responseType: 'blob',
     })
     return res.data

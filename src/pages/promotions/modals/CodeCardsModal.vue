@@ -2,6 +2,8 @@
 // Code cards download (George, 10 Dec 2026, POW): an A4 PDF, 10 cards per page,
 // each card = the outlet's logo, one code, the item name. The item name is
 // picked here (prefilled with the promotion's first selected item, editable).
+// The code prints as a QR code (with the code beside it) or, George 10 Dec 2026
+// ("in the pdf instead of the code give the barcode"), as a barcode alone.
 import { ref, watch, computed } from 'vue'
 import { useToast } from 'vuestic-ui'
 import { getPromotionCodeCardsInfo, downloadPromotionCodeCards } from '../services/promotionService'
@@ -22,6 +24,11 @@ const info = ref<any>(null)
 const pickedItem = ref('')
 const itemName = ref('')
 const unusedOnly = ref(true)
+const codeStyle = ref<'qr' | 'barcode'>('barcode')
+const codeStyleOptions = [
+  { text: 'QR code + code', value: 'qr' },
+  { text: 'Barcode only', value: 'barcode' },
+]
 
 const codesToPrint = computed(() => {
   if (!info.value) return 0
@@ -47,6 +54,7 @@ watch(
       pickedItem.value = first
       itemName.value = first
       unusedOnly.value = true
+      codeStyle.value = 'barcode'
     } catch (err: any) {
       loadError.value = err?.response?.data?.message || err?.message || 'Could not read the promotion'
     } finally {
@@ -67,6 +75,7 @@ async function download() {
     const blob = await downloadPromotionCodeCards(props.promotion._id, {
       itemName: itemName.value.trim(),
       unusedOnly: unusedOnly.value,
+      codeStyle: codeStyle.value,
     })
     const safeName = String(props.promotion.name || 'promotion').replace(/[^a-zA-Z0-9-_]+/g, '_')
     const url = URL.createObjectURL(blob)
@@ -105,6 +114,11 @@ async function download() {
         A4 sheets, {{ info.cardsPerPage }} cards per page (85 × 55 mm, with cut lines). Each card: the logo, one code,
         the item name.
       </p>
+
+      <div class="flex flex-col gap-1">
+        <span class="text-sm text-slate-600">Code on the card</span>
+        <VaRadio v-model="codeStyle" :options="codeStyleOptions" value-by="value" text-by="text" size="small" class="w-fit" />
+      </div>
 
       <VaSelect
         v-if="info.itemNames.length > 1"
