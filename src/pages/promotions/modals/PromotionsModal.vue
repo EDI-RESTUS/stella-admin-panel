@@ -212,10 +212,38 @@
             </div>
 
             <!-- Multi Code Input -->
-            <div v-if="formData.codeType === 'MULTI'" class="grid md:grid-cols-3 gap-4 mt-4">
-              <VaInput v-model="formData.startFrom" label="Start From" type="number" min="1" required-mark />
-              <VaInput v-model="formData.endAt" label="End At" type="number" min="1" required-mark />
-              <VaInput v-model="formData.codePrefix" label="Code Prefix" placeholder="e.g. SEQ" required-mark />
+            <div v-if="formData.codeType === 'MULTI'" class="mt-4">
+              <VaSwitch v-model="formData.randomCodes" label="Random codes" size="small" class="mb-3" />
+              <div v-if="!formData.randomCodes" class="grid md:grid-cols-3 gap-4">
+                <VaInput v-model="formData.startFrom" label="Start From" type="number" min="1" required-mark />
+                <VaInput v-model="formData.endAt" label="End At" type="number" min="1" required-mark />
+                <VaInput v-model="formData.codePrefix" label="Code Prefix" placeholder="e.g. SEQ" required-mark />
+              </div>
+              <template v-else>
+                <div class="grid md:grid-cols-3 gap-4">
+                  <VaInput
+                    v-model="formData.codeLength"
+                    label="Code Length"
+                    type="number"
+                    :min="RANDOM_MIN_LENGTH"
+                    :max="RANDOM_MAX_LENGTH"
+                    required-mark
+                  />
+                  <VaInput
+                    v-model="formData.randomCount"
+                    label="How Many Codes"
+                    type="number"
+                    min="1"
+                    :max="RANDOM_MAX_QUANTITY"
+                    required-mark
+                  />
+                  <VaInput v-model="formData.codePrefix" label="Code Prefix (optional)" placeholder="e.g. XMAS-" />
+                </div>
+                <p class="text-xs text-slate-500 mt-2">
+                  Capital letters and digits, without 0/O and 1/I. Example:
+                  <span class="font-mono">{{ randomCodeExample }}</span>
+                </p>
+              </template>
             </div>
 
             <!-- AUTO -->
@@ -228,11 +256,37 @@
           <!-- Generate Additional Codes (Edit mode, MULTI only) -->
           <section v-if="isUpdating && formData.codeType === 'MULTI'">
             <h2 class="text-md font-semibold mb-2">Generate Additional Codes</h2>
-            <div class="grid md:grid-cols-3 gap-4">
+            <VaSwitch v-model="formData.randomCodes" label="Random codes" size="small" class="mb-3" />
+            <div v-if="!formData.randomCodes" class="grid md:grid-cols-3 gap-4">
               <VaInput v-model="formData.startFrom" label="Start From" type="number" min="1" required-mark />
               <VaInput v-model="formData.endAt" label="End At" type="number" min="1" required-mark />
               <VaInput v-model="formData.codePrefix" label="Code Prefix" placeholder="e.g. SEQ" />
             </div>
+            <template v-else>
+              <div class="grid md:grid-cols-3 gap-4">
+                <VaInput
+                  v-model="formData.codeLength"
+                  label="Code Length"
+                  type="number"
+                  :min="RANDOM_MIN_LENGTH"
+                  :max="RANDOM_MAX_LENGTH"
+                  required-mark
+                />
+                <VaInput
+                  v-model="formData.randomCount"
+                  label="How Many Codes"
+                  type="number"
+                  min="1"
+                  :max="RANDOM_MAX_QUANTITY"
+                  required-mark
+                />
+                <VaInput v-model="formData.codePrefix" label="Code Prefix (optional)" placeholder="e.g. XMAS-" />
+              </div>
+              <p class="text-xs text-slate-500 mt-2">
+                Capital letters and digits, without 0/O and 1/I. Example:
+                <span class="font-mono">{{ randomCodeExample }}</span>
+              </p>
+            </template>
             <div class="flex justify-end mt-3">
               <VaButton color="primary" :loading="isGeneratingCodes" @click="generateCodes">Generate Codes</VaButton>
             </div>
@@ -412,6 +466,43 @@ const fetchArticles = async () => {
   }
 }
 
+// Random Multi Code: same rules as the backend (genrateCode.helper.ts).
+const RANDOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const RANDOM_MIN_LENGTH = 6
+const RANDOM_MAX_LENGTH = 32
+const RANDOM_DEFAULT_LENGTH = 16
+const RANDOM_MAX_QUANTITY = 10000
+const RANDOM_MAX_PREFIX = 12
+
+/** { codeGeneration, quantity, codeLength, codePrefix } or { error } */
+function readRandomCodeRequest(raw: any) {
+  const quantity = Number(raw.randomCount)
+  const codeLength = Number(raw.codeLength)
+  const codePrefix = String(raw.codePrefix || '')
+    .trim()
+    .toUpperCase()
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > RANDOM_MAX_QUANTITY) {
+    return { error: `How many codes: a whole number from 1 to ${RANDOM_MAX_QUANTITY}` }
+  }
+  if (!Number.isInteger(codeLength) || codeLength < RANDOM_MIN_LENGTH || codeLength > RANDOM_MAX_LENGTH) {
+    return { error: `Code length: a whole number from ${RANDOM_MIN_LENGTH} to ${RANDOM_MAX_LENGTH}` }
+  }
+  if (codePrefix.length > RANDOM_MAX_PREFIX || !/^[A-Z0-9-]*$/.test(codePrefix)) {
+    return { error: `Code prefix: up to ${RANDOM_MAX_PREFIX} letters, digits or "-"` }
+  }
+  return { codeGeneration: 'RANDOM', quantity, codeLength, codePrefix }
+}
+
+const randomCodeExample = computed(() => {
+  const length = Math.min(Math.max(Math.trunc(Number(formData.value.codeLength)) || 0, 0), RANDOM_MAX_LENGTH)
+  const bytes = new Uint32Array(length)
+  crypto.getRandomValues(bytes)
+  const prefix = String(formData.value.codePrefix || '')
+    .trim()
+    .toUpperCase()
+  return prefix + Array.from(bytes, (b) => RANDOM_CODE_ALPHABET[b % RANDOM_CODE_ALPHABET.length]).join('')
+})
+
 const promotionTypeMap = {
   'Value Discount': 'VALUE_DISCOUNT',
   'Percentage Discount': 'PERCENTAGE_DISCOUNT',
@@ -476,6 +567,9 @@ const formData = ref({
   startFrom: 1,
   endAt: 10,
   codePrefix: '',
+  randomCodes: false,
+  codeLength: RANDOM_DEFAULT_LENGTH,
+  randomCount: null,
   quantity: 1,
   prefix: '',
   startDate: '',
@@ -531,6 +625,9 @@ const resetForm = () => {
     startFrom: null,
     endAt: null,
     codePrefix: '',
+    randomCodes: false,
+    codeLength: RANDOM_DEFAULT_LENGTH,
+    randomCount: null,
     isActive: true,
   }
 }
@@ -643,6 +740,10 @@ function populateFormData(promotion) {
     startFrom: null,
     endAt: null,
     codePrefix: '',
+    // A random-code promotion adds random codes by default, at its own length.
+    randomCodes: promotion.codeGeneration === 'RANDOM',
+    codeLength: Number(promotion.codeLength) || RANDOM_DEFAULT_LENGTH,
+    randomCount: null,
     isActive: promotion.isActive ?? true,
   }
   promotionsArticles.value = (promotion.menuItem || []).map((i) => (typeof i === 'object' ? i._id : i))
@@ -830,6 +931,16 @@ const submit = async () => {
     }
 
     data.codes = codeList
+  } else if (raw.codeType === 'MULTI' && !isUpdating.value && raw.randomCodes) {
+    const request: any = readRandomCodeRequest(raw)
+    if (request.error) {
+      init({ message: request.error, color: 'danger' })
+      return
+    }
+    data.codeGeneration = request.codeGeneration
+    data.quantity = request.quantity
+    data.codeLength = request.codeLength
+    data.codePrefix = request.codePrefix
   } else if (raw.codeType === 'MULTI' && !isUpdating.value) {
     if (!raw.startFrom || !raw.endAt || Number(raw.endAt) <= Number(raw.startFrom)) {
       init({ message: 'Invalid start/end range', color: 'danger' })
@@ -892,23 +1003,35 @@ function openOptionsModal() {
 
 async function generateCodes() {
   const raw = formData.value
-  if (!raw.startFrom || !raw.endAt || Number(raw.endAt) < Number(raw.startFrom)) {
-    init({ message: 'Invalid start/end range', color: 'danger' })
-    return
+  let payload: any
+  if (raw.randomCodes) {
+    payload = readRandomCodeRequest(raw)
+    if (payload.error) {
+      init({ message: payload.error, color: 'danger' })
+      return
+    }
+  } else {
+    if (!raw.startFrom || !raw.endAt || Number(raw.endAt) < Number(raw.startFrom)) {
+      init({ message: 'Invalid start/end range', color: 'danger' })
+      return
+    }
+    payload = {
+      startFrom: Number(raw.startFrom),
+      endAt: Number(raw.endAt),
+      codePrefix: raw.codePrefix || '',
+    }
   }
 
   isGeneratingCodes.value = true
   try {
-    const res = await generatePromotionCodes(raw._id, {
-      startFrom: Number(raw.startFrom),
-      endAt: Number(raw.endAt),
-      codePrefix: raw.codePrefix || '',
-    })
+    const res = await generatePromotionCodes(raw._id, payload)
     init({ message: `${res.data?.added || ''} codes appended successfully!`, color: 'success' })
     // Clear the fields after success
     formData.value.startFrom = null
     formData.value.endAt = null
     formData.value.codePrefix = ''
+    formData.value.randomCount = null
+    if (raw.randomCodes) emits('getPromotions') // the table's code count
   } catch (err) {
     init({
       message: err?.response?.data?.message || err.message || 'Failed to generate codes',

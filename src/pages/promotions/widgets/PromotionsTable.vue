@@ -4,9 +4,10 @@ import { useRouter } from 'vue-router'
 import { ref, watch, defineEmits, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useServiceStore } from '@/stores/services'
 import AddSelectionModal from '../modals/AddSelectionModal.vue'
+import CodeCardsModal from '../modals/CodeCardsModal.vue'
 import axios from 'axios'
 import { updatePromotion, getMenuItemsByOutlet } from '../services/promotionService'
-import { Copy, List, Download, Pencil, Plus, Columns3, Search } from 'lucide-vue-next'
+import { Copy, List, Download, Pencil, Plus, Columns3, Search, Printer } from 'lucide-vue-next'
 
 const emits = defineEmits(['getPromotions', 'editPromotions', 'openSelectionModal', 'openPromotionModal'])
 const items = computed(() => props.items || [])
@@ -249,6 +250,14 @@ function openMultiCodePopup(codes: string[]) {
 
 function closeMultiCodePopup() {
   showMultiCodePopup.value = false
+}
+
+// Code cards PDF (logo, code, item name; 10 per A4 page)
+const showCodeCards = ref(false)
+const codeCardsPromotion = ref<any>({})
+function openCodeCards(rowData: any) {
+  codeCardsPromotion.value = rowData
+  showCodeCards.value = true
 }
 
 async function updateData(rowData) {
@@ -556,6 +565,14 @@ function downloadCodeList(codes: string[], promotionName: string) {
             >
               <Download class="w-4 h-4" />
             </button>
+            <button
+              v-if="rowData.codes?.length"
+              class="text-slate-400 hover:text-slate-500 hover:scale-105 transition"
+              title="Download code cards (PDF)"
+              @click="openCodeCards(rowData)"
+            >
+              <Printer class="w-4 h-4" />
+            </button>
           </div>
         </template>
 
@@ -740,6 +757,8 @@ function downloadCodeList(codes: string[], promotionName: string) {
       </div>
     </template>
   </VaModal>
+
+  <CodeCardsModal v-model="showCodeCards" :promotion="codeCardsPromotion" />
 
   <!-- Add Selection Modal -->
   <AddSelectionModal
