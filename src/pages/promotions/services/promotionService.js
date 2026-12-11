@@ -86,15 +86,61 @@ export async function validatePromotion(data) {
 
 /**
  * 7. Generate additional codes for a MULTI promotion
+ *    Sequence: { startFrom, endAt, codePrefix }
+ *    Random:   { codeGeneration: 'RANDOM', quantity, codeLength, codePrefix }
  */
-export async function generatePromotionCodes(promotionId, { startFrom, endAt, codePrefix }) {
+export async function generatePromotionCodes(promotionId, payload) {
+  return safeRequest(axios.post(`${API_BASE_URL}/promotions/${promotionId}/codes`, payload))
+}
+
+/**
+ * 8. Code cards (PDF): what the download box needs — item names, code counts, logo state
+ */
+export async function getPromotionCodeCardsInfo(promotionId) {
+  return safeRequest(axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards`))
+}
+
+/**
+ * 9. Code cards (PDF): the file itself, as a Blob
+ */
+export async function downloadPromotionCodeCards(promotionId, { itemName, unusedOnly, codeStyle = 'qr' }) {
+  try {
+    const res = await axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/pdf`, {
+      params: { itemName, unusedOnly, codeStyle },
+      responseType: 'blob',
+    })
+    return res.data
+  } catch (err) {
+    // A refused request comes back as a Blob too: read its { message }.
+    const data = err?.response?.data
+    if (data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await data.text())
+        if (parsed?.message) throw new Error(parsed.message)
+      } catch (inner) {
+        if (inner instanceof Error && inner.message && !(inner instanceof SyntaxError)) throw inner
+      }
+    }
+    throw err
+  }
+}
+
+/**
+ * 10. Code labels: the first code's label as a picture, at the label size and resolution typed
+ */
+export async function previewPromotionCodeLabel(promotionId, { itemName, unusedOnly, widthMm, heightMm, gapMm, dpi }) {
   return safeRequest(
-    axios.post(`${API_BASE_URL}/promotions/${promotionId}/codes`, {
-      startFrom,
-      endAt,
-      codePrefix,
+    axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/label`, {
+      params: { itemName, unusedOnly, widthMm, heightMm, gapMm, dpi },
     }),
   )
+}
+
+/**
+ * 11. Code labels: print the codes on the label printer at printerIp (our server sends them; test = the first only)
+ */
+export async function printPromotionCodeLabels(promotionId, body) {
+  return safeRequest(axios.post(`${API_BASE_URL}/promotions/${promotionId}/code-cards/print`, body))
 }
 
 /**

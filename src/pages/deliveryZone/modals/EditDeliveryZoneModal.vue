@@ -16,6 +16,16 @@
     </div>
 
     <div v-else class="flex flex-col gap-6">
+      <!-- The shop's brand (an outlet with one menu per shop only), saved
+           with PATCH /deliveryZones/:id {brandKey} only when changed. -->
+      <div v-if="shopMenus">
+        <h3 class="va-h6 mb-3">Brand</h3>
+        <VaSelect v-model="brandKey" :options="brandChoices" value-by="value" class="max-w-[300px]" />
+        <div class="va-text-secondary text-xs mt-1">
+          The shop's brand. Shops of different brands may list the same postal code.
+        </div>
+      </div>
+
       <!-- Postal Codes Section -->
       <div>
         <h3 class="va-h6 mb-3">Postal Codes</h3>
@@ -193,6 +203,7 @@ import { useServiceStore } from '@/stores/services'
 import PostalCodeAddressesModal from './PostalCodeAddressesModal.vue'
 import OpeningTimesByDay from '@/components/opening-times/OpeningTimesByDay.vue'
 import { firstProblem, fromStored, toPayload, type ZoneOpeningTimes } from '@/services/openingTimes'
+import { NO_BRAND, brandOptions, useShopMenus } from '@/composables/useShopMenus'
 
 const cityDistrictMap: Record<string, string> = {
   // Lemesos (Limassol)
@@ -288,6 +299,16 @@ const openingTimesSnapshot = ref('null')
 let openingTimesLoaded = false
 const openingTimesChanged = computed(() => JSON.stringify(toPayload(openingTimes.value)) !== openingTimesSnapshot.value)
 
+// The shop's brand (an outlet with one menu per shop only, useShopMenus): sent
+// only when changed (None after a brand sends null, which removes it), so a
+// zone nobody edits, and every other outlet's zone, is never touched.
+const { shopMenus } = useShopMenus()
+const brandKey = ref(NO_BRAND)
+const brandKeySnapshot = ref(NO_BRAND)
+const brandChoices = ref(brandOptions())
+let brandKeyLoaded = false
+const brandKeyChanged = computed(() => shopMenus.value && brandKey.value !== brandKeySnapshot.value)
+
 const showAddressesModal = ref(false)
 const selectedPostalCode = ref('')
 
@@ -339,6 +360,12 @@ async function fetchZoneDetails() {
       openingTimes.value = fromStored(zone.openingTimes)
       openingTimesSnapshot.value = JSON.stringify(toPayload(openingTimes.value))
       openingTimesLoaded = true
+    }
+    if (!brandKeyLoaded) {
+      brandChoices.value = brandOptions(zone.brandKey)
+      brandKey.value = typeof zone.brandKey === 'string' && zone.brandKey ? zone.brandKey : NO_BRAND
+      brandKeySnapshot.value = brandKey.value
+      brandKeyLoaded = true
     }
   } catch (error: any) {
     const message = error?.response?.data?.message || 'Failed to load delivery zone details'
@@ -471,7 +498,22 @@ async function addMeetingPoint() {
   }
 }
 
-// --- Save (postal codes, then the shop's own opening hours when changed) ---
+// The shop's brand as changed: PATCH {brandKey} (null = None, which removes it), then read back.
+async function saveBrandKey() {
+  const sent = brandKey.value === NO_BRAND ? null : brandKey.value
+  await axios.patch(`${url}/deliveryZones/${props.rowData._id}`, { brandKey: sent })
+  // Read back, like the hours: a backend without the field answers 200 but keeps nothing.
+  const check = await axios.get(`${url}/deliveryZone/${servicesStore.selectedRest}?id=${props.rowData._id}`)
+  const stored = check.data?.data?.[0]?.brandKey
+  if ((typeof stored === 'string' && stored ? stored : null) !== sent) {
+    throw new Error('The server did not keep the brand (is the backend up to date?)')
+  }
+  // Saved: a retry after a failure below must not send it again.
+  brandKeySnapshot.value = brandKey.value
+}
+
+// --- Save (postal codes, then the shop's own opening hours when changed; a
+// changed brand goes between the postal codes removed and those added) ---
 async function save() {
   if (openingTimesChanged.value && openingTimes.value) {
     const problem = firstProblem(openingTimes.value)
@@ -482,6 +524,18 @@ async function save() {
   }
   loading.value = true
   try {
+    // Brand changed (an outlet with one menu per shop only): the removed codes
+    // go first, so the brand is checked against the codes the zone keeps, and
+    // the added ones after it, so they are checked against the other shops
+    // under the new brand (shops of different brands may share a code).
+    if (brandKeyChanged.value) {
+      if (removedCodes.value.length) {
+        await axios.patch(`${url}/deliveryZones/${props.rowData._id}/postalCodes`, { remove: removedCodes.value })
+        removedCodes.value = []
+      }
+      await saveBrandKey()
+    }
+
     const postalPayload: any = {}
     if (addedCodes.value.length) postalPayload.add = addedCodes.value
     if (removedCodes.value.length) postalPayload.remove = removedCodes.value

@@ -241,6 +241,11 @@
       "serviceAccountRemoveFailed": "The service account could not be removed",
       "serviceAccountTestOk": "Google accepted the credentials of project {project}",
       "serviceAccountTestFailed": "Google refused the credentials: {error}"
+    },
+    "shopMenus": {
+      "label": "One menu per shop (several brands in one outlet)",
+      "hint": "When on, each shop's menu comes from the categories' Shops (Categories page) and the Winmax import is off.",
+      "turnOffConfirm": "Switch off \"One menu per shop\"? The Winmax import comes back (an import files every Winmax article in this outlet), an item whose code is used twice can no longer be saved, and the Shops and Brand fields are hidden. The categories keep their Shops."
     }
   },
   "announcements": {

@@ -108,6 +108,35 @@
             @click="deleteAsset"
           />
         </div>
+        <!-- The item's 16:9 banner picture, shown large when a customer opens
+             the item (apps / websites); the menu cards keep the Image above. -->
+        <label
+          class="va-input-label va-input-wrapper__label va-input-wrapper__label--outer mt-4"
+          style="color: var(--va-primary)"
+          >Banner picture (16:9, shown when the item is opened)</label
+        >
+        <FileUpload
+          :selected-rest="selectedRest"
+          @uploadSuccess="(data) => (formData.bannerImageUrl = data.url)"
+        ></FileUpload>
+        <div class="flex items-center">
+          <img
+            v-if="formData.bannerImageUrl"
+            :src="formData.bannerImageUrl"
+            alt="Banner picture"
+            class="mt-2"
+            style="width: 14rem; height: 7.875rem; object-fit: cover"
+          />
+          <VaButton
+            v-if="formData.bannerImageUrl"
+            preset="primary"
+            size="medium"
+            color="danger"
+            icon="mso-delete"
+            class="ml-2 h-12 w-12"
+            @click="formData.bannerImageUrl = ''"
+          />
+        </div>
       </div>
     </VaForm>
     <template #footer>
@@ -157,6 +186,7 @@ const formData = ref({
   subCategories: [] as string[],
   articlesOptionsGroupIds: [] as string[],
   assetId: '',
+  bannerImageUrl: '',
   _id: '',
 })
 
@@ -383,6 +413,11 @@ const submit = () => {
     delete data.__v
     if (!data.assetId) {
       delete data.assetId
+    }
+    // The banner picture goes out only for an item that has or had one, so
+    // saving any other item sends exactly what it always did.
+    if (!data.bannerImageUrl && !props.selectedCategory?.bannerImageUrl) {
+      delete data.bannerImageUrl
     }
 
     // Build articlesOptionsGroup from the selected option group IDs, preserving

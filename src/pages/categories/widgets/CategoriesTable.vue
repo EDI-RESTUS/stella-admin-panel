@@ -5,6 +5,7 @@ import { ref, computed, toRef, watch, reactive, onMounted, onUnmounted } from 'v
 import { useServiceStore } from '@/stores/services'
 import { useI18n } from 'vue-i18n'
 import { Funnel, Columns3, Import, Plus, Pencil, CirclePlus, Copy, Search } from 'lucide-vue-next'
+import { missingShopText, shopName as zoneShopName, type ShopZonesStatus } from '@/composables/useShopMenus'
 
 const { locale } = useI18n()
 
@@ -58,6 +59,10 @@ const columns = defineVaDataTableColumns([
   { label: 'Active', key: 'isActive', sortable: false, thAlign: 'center' },
   { label: 'Actions', key: 'actions', sortable: false },
 ])
+// One menu per shop: the shops a category is shown in — a column (after Area)
+// of such an outlet only (tableColumns below); every other outlet's table and
+// Columns menu are exactly as before.
+const shopsColumn = { label: 'Shops', key: 'shops', sortable: false, thAlign: 'center' as const }
 
 // Column visibility
 const columnVisibility = reactive<Record<string, boolean>>({})
@@ -99,11 +104,13 @@ function resetColumnVisibility() {
   columns.forEach((c) => (columnVisibility[c.key] = true))
   localStorage.removeItem(storageKey.value)
   saveColumnVisibility()
+  // The Shops column too, where the menu lists it (an outlet with one menu per shop).
+  if (props.shopMenus) columnVisibility[shopsColumn.key] = true
 }
 
 // Update VaDataTable columns dynamically based on visibility
 const visibleColumns = computed(() => {
-  return defineVaDataTableColumns(columns.filter((c) => columnVisibility[c.key] !== false))
+  return defineVaDataTableColumns(tableColumns.value.filter((c) => columnVisibility[c.key] !== false))
 })
 
 watch(
@@ -113,6 +120,29 @@ watch(
 )
 
 onMounted(() => loadColumnVisibility())
+
+// The Shops column's visibility has a key of its own: the entry of the columns
+// above is read and written exactly as before on every outlet, and a save made
+// on another outlet cannot drop the Shops choice.
+const shopsStorageKey = 'categories_shops_column_visible'
+columnVisibility[shopsColumn.key] = true
+onMounted(() => {
+  try {
+    columnVisibility[shopsColumn.key] = localStorage.getItem(shopsStorageKey) !== 'false'
+  } catch (e) {
+    console.warn('Failed to load column visibility', e)
+  }
+})
+watch(
+  () => columnVisibility[shopsColumn.key],
+  (visible) => {
+    try {
+      localStorage.setItem(shopsStorageKey, visible === false ? 'false' : 'true')
+    } catch (e) {
+      console.warn('Failed to save column visibility', e)
+    }
+  },
+)
 
 const showColumnsMenu = ref(false)
 const columnsMenuWrapper = ref<HTMLElement | null>(null)
@@ -137,7 +167,31 @@ const props = defineProps({
     required: true,
   },
   loading: { type: Boolean, default: false },
+  // One menu per shop (useShopMenus): the outlet's switch, and its shops
+  // (delivery zones) for the Shops column — [] for every other outlet.
+  shopMenus: { type: Boolean, default: false },
+  shopZones: { type: Array, default: () => [] },
+  // Where those shops are (ShopZonesStatus): 'loading', 'ready' or 'failed'.
+  shopZonesStatus: { type: String, default: 'loading' },
 })
+
+const tableColumns = computed(() => {
+  if (!props.shopMenus) return columns
+  const at = columns.findIndex((c) => c.key === 'area') + 1
+  return [...columns.slice(0, at), shopsColumn, ...columns.slice(at)]
+})
+
+// A shop's name by zone id; an id that is not among the loaded shops reads '…'
+// while they load, then 'Unknown shop' (a zone since deleted), or 'Shops not
+// loaded' when their request failed (missingShopText).
+const shopNames = computed(() => {
+  const names: Record<string, string> = {}
+  for (const zone of props.shopZones as any[]) names[String(zone._id)] = zoneShopName(zone)
+  return names
+})
+const shopName = (id: any) => shopNames.value[String(id)] || missingShopText(props.shopZonesStatus as ShopZonesStatus)
+const rowShopZoneIds = (row: any): string[] => (Array.isArray(row?.shopZoneIds) ? row.shopZoneIds : [])
+const openShops = (row: any) => emits('updateCategoryModal', { ...row, updating: 'shops' })
 
 watch(
   () => props.items,
@@ -241,7 +295,7 @@ const onButtonCategoryDelete = async (payload) => {
           >
             <div class="flex flex-col gap-3 max-h-[420px] overflow-auto pr-1">
               <label
-                v-for="col in columns"
+                v-for="col in tableColumns"
                 :key="col.key"
                 class="flex items-center justify-between text-sm cursor-pointer text-slate-700 dark:text-slate-200 hover:text-blue-500"
               >
@@ -268,11 +322,17 @@ const onButtonCategoryDelete = async (payload) => {
           </div>
         </div>
         <button
+          v-if="!shopMenus"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.97] transition-all duration-200 shadow-sm hover:shadow-md"
           @click="emits('importCategory')"
         >
           <Import class="w-4 h-4" /> Import
         </button>
+        <!-- One menu per shop: the backend refuses the Winmax import (409), so
+             the button gives way to why. -->
+        <span v-else class="max-w-[260px] text-xs leading-snug text-slate-500 dark:text-slate-400">
+          The Winmax import is off for this outlet: each shop's menu is managed here.
+        </span>
 
         <button
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.97] transition-all duration-200 shadow-sm hover:shadow-md"
@@ -450,6 +510,26 @@ const onButtonCategoryDelete = async (payload) => {
                 @click="emits('updateCategoryModal', { ...rowData, updating: 'area' })"
               />
             </template>
+          </div>
+        </template>
+
+        <!-- SHOPS COLUMN (an outlet with one menu per shop only): the shops
+             whose menu shows this category; none = in no shop's menu. -->
+        <template #cell(shops)="{ rowData }">
+          <div class="flex flex-wrap justify-center gap-1">
+            <template v-if="rowShopZoneIds(rowData).length">
+              <span
+                v-for="zoneId in rowShopZoneIds(rowData)"
+                :key="zoneId"
+                class="inline-block px-3 py-1 text-sm rounded-xl font-medium text-purple-800 bg-purple-100 hover:bg-purple-200 cursor-pointer transition-colors text-center"
+                @click="openShops(rowData)"
+              >
+                {{ shopName(zoneId) }}
+              </span>
+            </template>
+            <span v-else class="cursor-pointer" title="In no shop's menu: choose its shops" @click="openShops(rowData)">
+              <CirclePlus class="w-4 h-4 text-slate-300 hover:text-blue-500 transition-colors" />
+            </span>
           </div>
         </template>
 

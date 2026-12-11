@@ -36,6 +36,23 @@
           class="mb-1 max-w-[430px]"
         />
       </div>
+      <!-- One menu per shop (such an outlet only): the shops whose menu shows
+           this category, saved as shopZoneIds. -->
+      <div v-if="shopMenus && (formData.updating === '' || formData.updating === 'all')" class="mb-2">
+        <VaSelect
+          id="shops"
+          v-model="selectedShopZoneIds"
+          label="Shops"
+          :options="shopOptions"
+          :multiple="true"
+          value-by="value"
+          placeholder="No shop"
+          class="mb-1 max-w-[640px]"
+        />
+        <div class="va-text-secondary text-xs">
+          Each shop's menu lists the categories that name it; a category with no shop is in no shop's menu.
+        </div>
+      </div>
       <div class="flex flex-col gap-2 mb-1">
         <div v-for="lang in supportedLanguages" :key="lang + 'desc'">
           <VaTextarea
@@ -235,18 +252,41 @@
   </VaModal>
 </template>
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import axios from 'axios'
 import { validators } from '@/services/utils'
 import { useServiceStore } from '@/stores/services'
 import { useToast, useForm } from 'vuestic-ui'
 import FileUpload from '@/components/file-uploader/FileUpload.vue'
+import { missingShopText, shopLabel, type ShopZonesStatus } from '@/composables/useShopMenus'
 const emits = defineEmits(['cancel'])
 const props = defineProps({
   selectedCategory: {
     type: Object || String,
     default: () => '',
   },
+  // One menu per shop (useShopMenus): the outlet's switch and its shops
+  // (delivery zones) — false / [] for every other outlet.
+  shopMenus: { type: Boolean, default: false },
+  shopZones: { type: Array, default: () => [] },
+  // Where those shops are (ShopZonesStatus): 'loading', 'ready' or 'failed'.
+  shopZonesStatus: { type: String, default: 'loading' },
+})
+
+// The Shops selection, kept apart from formData (which is sent as a whole) so
+// that only an outlet with one menu per shop ever sends it (see submit).
+const selectedShopZoneIds = ref<string[]>(
+  Array.isArray(props.selectedCategory?.shopZoneIds) ? props.selectedCategory.shopZoneIds.map(String) : [],
+)
+const shopOptions = computed(() => {
+  const options = (props.shopZones as any[]).map((zone) => ({ text: shopLabel(zone), value: String(zone._id) }))
+  // A selected shop the outlet no longer has (a deleted zone) stays listed, so it can be removed.
+  for (const id of selectedShopZoneIds.value) {
+    if (!options.some((o) => o.value === id)) {
+      options.push({ text: missingShopText(props.shopZonesStatus as ShopZonesStatus), value: id })
+    }
+  }
+  return options
 })
 const { validate } = useForm('form')
 const { init } = useToast()
@@ -392,6 +432,11 @@ const submit = () => {
       delete payload.__v
       data.subCategories.push(payload)
     })
+    // One menu per shop: the selected shops, or null (none) to remove the list.
+    // Every other outlet's body is exactly as it was.
+    if (props.shopMenus) {
+      data.shopZoneIds = selectedShopZoneIds.value.length ? [...selectedShopZoneIds.value] : null
+    }
     const url: any = import.meta.env.VITE_API_BASE_URL
     if (props.selectedCategory) {
       if (props.selectedCategory.wCode === formData.value.wCode) {
