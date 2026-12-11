@@ -126,6 +126,24 @@ export async function downloadPromotionCodeCards(promotionId, { itemName, unused
 }
 
 /**
+ * 10. Code labels: the first code's label as a picture, at the label size and resolution typed
+ */
+export async function previewPromotionCodeLabel(promotionId, { itemName, unusedOnly, widthMm, heightMm, gapMm, dpi }) {
+  return safeRequest(
+    axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/label`, {
+      params: { itemName, unusedOnly, widthMm, heightMm, gapMm, dpi },
+    }),
+  )
+}
+
+/**
+ * 11. Code labels: print the codes on the label printer at printerIp (our server sends them; test = the first only)
+ */
+export async function printPromotionCodeLabels(promotionId, body) {
+  return safeRequest(axios.post(`${API_BASE_URL}/promotions/${promotionId}/code-cards/print`, body))
+}
+
+/**
  * 7. Get Menu Items by Outlet
  */
 export async function getMenuItemsByOutlet(outletId) {
