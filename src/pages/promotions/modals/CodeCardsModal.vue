@@ -50,7 +50,17 @@ const outputOptions = [
 ]
 
 // Label printer settings, kept in this browser per outlet
-const printer = ref({ ip: '', port: 9100, widthMm: 50, heightMm: 30, gapMm: 2, dpi: 203, rotate: false })
+const printer = ref({
+  ip: '',
+  port: 9100,
+  widthMm: 50,
+  heightMm: 30,
+  gapMm: 2,
+  dpi: 203,
+  rotate: false,
+  offsetMm: 0,
+  offsetXMm: 0,
+})
 const dpiOptions = [
   { text: '203 dpi', value: 203 },
   { text: '300 dpi', value: 300 },
@@ -197,6 +207,8 @@ async function print(test: boolean) {
       printerIp: String(printer.value.ip).trim(),
       printerPort: Number(printer.value.port) || 9100,
       rotate: !!printer.value.rotate,
+      offsetMm: Number(printer.value.offsetMm) || 0,
+      offsetXMm: Number(printer.value.offsetXMm) || 0,
       test,
     })
     const n = res.data?.printed ?? 0
@@ -262,10 +274,26 @@ async function print(test: boolean) {
           <VaInput v-model="printer.ip" label="Printer IP" placeholder="192.168.1.50" class="grow" />
           <VaInput v-model.number="printer.port" label="Port" type="number" class="w-28" />
         </div>
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-3">
           <VaInput v-model.number="printer.widthMm" label="Label width (mm)" type="number" class="w-36" />
           <VaInput v-model.number="printer.heightMm" label="Label height (mm)" type="number" class="w-36" />
           <VaInput v-model.number="printer.gapMm" label="Gap between labels (mm)" type="number" class="w-44" />
+          <VaInput
+            v-model.number="printer.offsetMm"
+            label="Move down (mm)"
+            type="number"
+            step="0.5"
+            class="w-36"
+            title="If the top is cut off, move it down; a negative number moves it up."
+          />
+          <VaInput
+            v-model.number="printer.offsetXMm"
+            label="Move right (mm)"
+            type="number"
+            step="0.5"
+            class="w-36"
+            title="A negative number moves it left."
+          />
         </div>
         <div class="flex flex-col gap-1">
           <span class="text-sm text-slate-600">Printer resolution</span>
