@@ -144,6 +144,49 @@ export async function printPromotionCodeLabels(promotionId, body) {
 }
 
 /**
+ * 12. Gift vouchers (PDF), as a Blob: one A5 page per code (format 'a5'), or one 80 mm wide receipt slip per page (format 'slip')
+ *     params: { format, itemName, sku, message, brand, unusedOnly } + { tagline, website } (A5 footer) or { store } (slip)
+ */
+export async function downloadPromotionVoucher(promotionId, params) {
+  try {
+    const res = await axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/voucher`, {
+      params,
+      responseType: 'blob',
+    })
+    return res.data
+  } catch (err) {
+    // A refused request comes back as a Blob too: read its { message }.
+    const data = err?.response?.data
+    if (data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await data.text())
+        if (parsed?.message) throw new Error(parsed.message)
+      } catch (inner) {
+        if (inner instanceof Error && inner.message && !(inner instanceof SyntaxError)) throw inner
+      }
+    }
+    throw err
+  }
+}
+
+/**
+ * 13. Receipt slips: the first code's slip as a picture, as a receipt printer of that width prints it
+ *     params: { itemName, sku, message, brand, store, unusedOnly, widthDots }
+ */
+export async function previewPromotionSlip(promotionId, params) {
+  return safeRequest(axios.get(`${API_BASE_URL}/promotions/${promotionId}/code-cards/slip`, { params }))
+}
+
+/**
+ * 14. Receipt slips: print the codes on the receipt printer at printerIp (our server sends them; test = the first only)
+ *     body: the slip's params + { printerIp, printerPort, cut, test, from }
+ *     A call prints a few: go on with from = data.next until data.next is null.
+ */
+export async function printPromotionSlips(promotionId, body) {
+  return safeRequest(axios.post(`${API_BASE_URL}/promotions/${promotionId}/code-cards/slip/print`, body))
+}
+
+/**
  * 7. Get Menu Items by Outlet
  */
 export async function getMenuItemsByOutlet(outletId) {
