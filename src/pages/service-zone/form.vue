@@ -830,17 +830,21 @@
             </div>
 
             <!-- Public holidays + "refuse orders out of hours" (outlet level, all Cyprus
-                 time). A listed date = closed all day, whatever the Opening Times say;
-                 the list is pre-filled from the backend's Cyprus calendar and freely
-                 editable. Rows without a valid date are flagged and never sent. Both
-                 are top-level outlet fields sent only when changed, so every other
-                 outlet's save payload is exactly as before. The switch makes the
-                 server refuse online orders outside the Opening Times and on the
-                 listed dates (GOC); off = no server check. -->
+                 time). A listed date without hours = closed all day, whatever the
+                 Opening Times say; with both hours (special hours) = open ONLY in
+                 [opens, closes) that date, in place of the Opening Times. The list is
+                 pre-filled from the backend's Cyprus calendar (rows without hours)
+                 and freely editable. Rows without a valid date are flagged and never
+                 sent; hours that cannot be saved block the save. Both are top-level
+                 outlet fields sent only when changed, so every other outlet's save
+                 payload is exactly as before. The switch makes the server refuse
+                 online orders outside the Opening Times and the listed dates' rules
+                 (GOC); off = no server check. -->
             <div class="w-full">
-              <div class="font-bold mb-1">Public holidays (closed all day):</div>
+              <div class="font-bold mb-1">Public holidays and special hours:</div>
               <div class="va-text-secondary text-xs mb-3">
-                Cyprus dates. On a listed date the outlet is closed all day, whatever the Opening Times above say.
+                Cyprus dates, instead of the Opening Times above on that date. Leave the hours empty = closed all day.
+                Set both = open only these hours that day.
               </div>
               <div
                 v-if="publicHolidayRows.length"
@@ -873,6 +877,34 @@
                       title="Remove date"
                       @click="removePublicHoliday(holiday)"
                     />
+                  </div>
+                  <!-- Special hours that date: both empty = closed all day. -->
+                  <div class="flex flex-wrap items-center gap-2 mt-1">
+                    <input
+                      v-model="holiday.opens"
+                      type="time"
+                      aria-label="Opens"
+                      title="Opens (empty = closed all day)"
+                      class="border border-1 h-8 min-w-[120px] px-2 rounded"
+                    />
+                    <span class="font-semibold">-</span>
+                    <input
+                      v-model="holiday.closes"
+                      type="time"
+                      aria-label="Closes"
+                      title="Closes (empty = closed all day)"
+                      class="border border-1 h-8 min-w-[120px] px-2 rounded"
+                    />
+                    <span class="va-text-secondary text-xs">{{ publicHolidaySummaries[index] }}</span>
+                    <VaButton
+                      v-if="holiday.opens || holiday.closes"
+                      preset="plain"
+                      size="small"
+                      title="Empty both hours: closed all day"
+                      @click="clearPublicHolidayHours(holiday)"
+                    >
+                      Clear hours
+                    </VaButton>
                   </div>
                   <div v-if="publicHolidayProblems[index]" class="text-danger text-xs mt-1">
                     {{ publicHolidayProblems[index] }}
@@ -912,8 +944,8 @@
                   {{ enforceOpeningTimesHint }}
                 </div>
                 <div class="va-text-secondary text-xs mt-1">
-                  On: the server refuses online orders outside the Opening Times above and on the listed dates (Cyprus
-                  time). Off: orders are not checked.
+                  On: the server refuses online orders outside the Opening Times above, on a listed date closed all day,
+                  and outside a listed date's own hours (Cyprus time). Off: orders are not checked.
                 </div>
               </div>
             </div>
@@ -1760,8 +1792,12 @@ const normaliseResetTime = (value) => {
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null
   return `${m[1].padStart(2, '0')}:${m[2]}`
 }
-// Public holidays (closed all day): outlet.publicHolidays [{ date: 'YYYY-MM-DD', name }],
-// Cyprus calendar dates. A date is valid when it is a real day of 2000–2100.
+// Public holidays and special hours: outlet.publicHolidays
+// [{ date: 'YYYY-MM-DD', name, opens?, closes? }], Cyprus calendar dates. A row
+// without hours closes its date all day; a row with both times opens the
+// outlet ONLY in [opens, closes) that date, in place of the Opening Times
+// (the backend's utils/outletHours; closes <= opens crosses midnight, as in
+// the Opening Times). A date is valid when it is a real day of 2000–2100.
 const isValidHolidayDate = (value) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? '').trim())
   if (!m) return false
@@ -1770,15 +1806,49 @@ const isValidHolidayDate = (value) => {
   const d = new Date(Date.UTC(year, month - 1, day))
   return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
 }
-// A form row: the stored { date, name } plus a local v-for key (never sent).
+// A form row: the stored { date, name, opens?, closes? } plus a local v-for key
+// (never sent). opens / closes are '' when the row has no special hours.
 let publicHolidayKeySeq = 0
 const publicHolidayRow = (holiday) => {
   const date = String(holiday?.date ?? '').trim()
   return {
     date: /^\d{4}-\d{2}-\d{2}T/.test(date) ? date.slice(0, 10) : date,
     name: String(holiday?.name ?? ''),
+    opens: String(holiday?.opens ?? '').trim(),
+    closes: String(holiday?.closes ?? '').trim(),
     _key: `holiday-${++publicHolidayKeySeq}`,
   }
+}
+// A special-hours time as the backend reads it (its minutesOfDay): "H:mm" /
+// "HH:mm" / "HH:mm:ss", 00:00–24:00 → minutes after midnight, else null.
+const holidayTimeMinutes = (value) => {
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(value ?? '').trim())
+  if (!m) return null
+  const [hours, minutes] = [Number(m[1]), Number(m[2])]
+  if (minutes > 59 || hours > 24 || (hours === 24 && minutes !== 0)) return null
+  return hours * 60 + minutes
+}
+const holidayTimeText = (minutes) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+/**
+ * A row's special hours: `{ hours: { opens, closes }, problem: '' }` (zero-padded
+ * "HH:mm", as the backend stores them) when both times are set and usable;
+ * `{ hours: null, problem: '' }` when both are empty (closed all day); else
+ * `{ hours: null, problem }` — one time missing, a time the backend cannot read,
+ * or the same time twice, each of which the backend refuses (outlets.zod).
+ */
+const publicHolidayHours = (row) => {
+  const opens = String(row?.opens ?? '').trim()
+  const closes = String(row?.closes ?? '').trim()
+  if (!opens && !closes) return { hours: null, problem: '' }
+  if (!opens || !closes) {
+    return { hours: null, problem: 'Set both hours, or leave both empty for closed all day' }
+  }
+  const from = holidayTimeMinutes(opens)
+  const to = holidayTimeMinutes(closes)
+  if (from === null || to === null) return { hours: null, problem: 'Not a valid time (HH:mm)' }
+  if (from === to) return { hours: null, problem: 'The opening and closing times are the same' }
+  return { hours: { opens: holidayTimeText(from), closes: holidayTimeText(to) }, problem: '' }
 }
 // Form order: by date, rows without a valid date last (in the order they were added).
 const comparePublicHolidayRows = (a, b) => {
@@ -1789,7 +1859,12 @@ const comparePublicHolidayRows = (a, b) => {
   return a.date.trim() < b.date.trim() ? -1 : a.date.trim() > b.date.trim() ? 1 : 0
 }
 // The list as the save sends it: valid dates only, names trimmed, one entry per
-// date (the first non-empty name wins), sorted by date.
+// date (the first non-empty name wins, and the first usable special hours of
+// that date), sorted by date. A row without special hours is exactly
+// { date, name }, as before they existed; one with them is
+// { date, name, opens, closes }. A row whose hours have a problem is sent
+// without them — the save guard (publicHolidaysSaveAllowed) stops that save
+// first, so a half-filled row never turns into "closed all day" by itself.
 const cleanPublicHolidays = (rows) => {
   const byDate = new Map()
   const list = Array.isArray(rows) ? rows : []
@@ -1797,9 +1872,19 @@ const cleanPublicHolidays = (rows) => {
     const date = String(row?.date ?? '').trim()
     if (!isValidHolidayDate(date)) return
     const name = String(row?.name ?? '').trim()
-    if (!byDate.has(date) || (!byDate.get(date) && name)) byDate.set(date, name)
+    const { hours } = publicHolidayHours(row)
+    const entry = byDate.get(date)
+    if (!entry) {
+      byDate.set(date, { name, hours })
+      return
+    }
+    if (!entry.name && name) entry.name = name
+    if (!entry.hours && hours) entry.hours = hours
   })
-  return [...byDate.keys()].sort().map((date) => ({ date, name: byDate.get(date) }))
+  return [...byDate.keys()].sort().map((date) => {
+    const { name, hours } = byDate.get(date)
+    return hours ? { date, name, opens: hours.opens, closes: hours.closes } : { date, name }
+  })
 }
 // This year in Cyprus (the "Fill Cyprus public holidays" range starts here).
 const cyprusYear = () => {
@@ -2579,16 +2664,41 @@ export default {
     publicHolidayRows() {
       return Array.isArray(this.restaurantData.publicHolidays) ? this.restaurantData.publicHolidays : []
     },
-    /** Per row (same index): why it is not saved as it stands, or ''. */
-    publicHolidayProblems() {
-      const seen = new Set()
+    /**
+     * Per row (same index): `{ message, blocks }` — why it is not saved as it
+     * stands ('' = fine). A row without a valid date is simply left out
+     * (blocks: false), as before; special hours that cannot be saved, and a
+     * date listed twice with different hours, stop the whole save (blocks:
+     * true): sent without them the row would close its date all day.
+     */
+    publicHolidayChecks() {
+      const seen = new Map()
       return this.publicHolidayRows.map((row) => {
         const date = String(row?.date ?? '').trim()
-        if (!date) return 'No date — this row is not saved'
-        if (!isValidHolidayDate(date)) return 'Not a valid date — this row is not saved'
-        if (seen.has(date)) return 'Date listed twice — saved once'
-        seen.add(date)
-        return ''
+        if (!date) return { message: 'No date — this row is not saved', blocks: false }
+        if (!isValidHolidayDate(date)) return { message: 'Not a valid date — this row is not saved', blocks: false }
+        const { hours, problem } = publicHolidayHours(row)
+        if (problem) return { message: `${problem} — the outlet cannot be saved like this`, blocks: true }
+        const hoursKey = hours ? `${hours.opens}-${hours.closes}` : ''
+        if (seen.has(date)) {
+          return seen.get(date) === hoursKey
+            ? { message: 'Date listed twice — saved once', blocks: false }
+            : { message: 'Date listed twice with different hours — remove one', blocks: true }
+        }
+        seen.set(date, hoursKey)
+        return { message: '', blocks: false }
+      })
+    },
+    /** Per row (same index): why it is not saved as it stands, or ''. */
+    publicHolidayProblems() {
+      return this.publicHolidayChecks.map((check) => check.message)
+    },
+    /** Per row (same index): "Closed all day", "Open 17:00–23:00", or '' while its hours have a problem. */
+    publicHolidaySummaries() {
+      return this.publicHolidayRows.map((row) => {
+        const { hours, problem } = publicHolidayHours(row)
+        if (problem) return ''
+        return hours ? `Open ${hours.opens}–${hours.closes}` : 'Closed all day'
       })
     },
     publicHolidayFillYears() {
@@ -3482,6 +3592,27 @@ export default {
       })
       return false
     },
+    /**
+     * Save guard: false (with a toast) while a holiday row's special hours
+     * cannot be saved (one time missing, unreadable, the same time twice) or a
+     * date is listed twice with different hours — sent as it stands, such a
+     * row would close its date all day.
+     */
+    publicHolidaysSaveAllowed() {
+      const index = this.publicHolidayChecks.findIndex((check) => check.blocks)
+      if (index < 0) return true
+      const date = String(this.publicHolidayRows[index]?.date ?? '').trim()
+      this.init({
+        message: `Not saved: public holiday ${date}: ${this.publicHolidayChecks[index].message.replace(/ — .*$/, '')}.`,
+        color: 'danger',
+      })
+      return false
+    },
+    /** Back to closed all day: both special hours of a holiday row emptied. */
+    clearPublicHolidayHours(holiday) {
+      holiday.opens = ''
+      holiday.closes = ''
+    },
     /** Keeps the holiday rows in date order (rows without a valid date last). */
     sortPublicHolidays() {
       if (Array.isArray(this.restaurantData.publicHolidays)) {
@@ -3497,8 +3628,9 @@ export default {
     },
     /**
      * Merges the backend's Cyprus public holidays for this year and next into
-     * the list by date: rows already listed (and their names) are kept, only
-     * missing dates are added, then the list is re-sorted. Saved on Save.
+     * the list by date: rows already listed (their names and special hours)
+     * are kept untouched, only missing dates are added — without hours, i.e.
+     * closed all day — then the list is re-sorted. Saved on Save.
      */
     async fillCyprusPublicHolidays() {
       if (this.fillingPublicHolidays) return
@@ -3902,6 +4034,7 @@ export default {
     async createRestaurant() {
       if (this.$refs.form.validate()) {
         if (!this.enforceOpeningTimesSaveAllowed()) return
+        if (!this.publicHolidaysSaveAllowed()) return
         if (!this.winmaxStockSyncSaveAllowed()) return
         const data = removeNulls(this.createPayload())
         // Customer-app settings only when the user touched them on the create form.
@@ -3933,6 +4066,7 @@ export default {
     async updateRestaurant() {
       if (this.$refs.form.validate()) {
         if (!this.enforceOpeningTimesSaveAllowed()) return
+        if (!this.publicHolidaysSaveAllowed()) return
         if (!this.winmaxStockSyncSaveAllowed()) return
         if (!this.shopMenusTurnOffConfirmed()) return
         const data = removeNulls(this.createPayload())
