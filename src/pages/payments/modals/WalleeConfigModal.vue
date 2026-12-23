@@ -160,6 +160,7 @@
             <tr class="text-left bg-gray-100">
               <th class="p-2 border">Zone</th>
               <th class="p-2 border">Terminal</th>
+              <th class="p-2 border">Payment type</th>
               <th class="p-2 border">Priority</th>
               <th class="p-2 border text-center">Active</th>
               <th class="p-2 border text-center">Actions</th>
@@ -192,6 +193,20 @@
                   class="w-full"
                 />
                 <span v-else>{{ terminalLabel(m.walleeTerminalId) }}</span>
+              </td>
+              <!-- Payment type: card payments find the link by the payment method's type -->
+              <td class="p-2 border">
+                <span>{{ m.paymentTypeId }}</span>
+                <div v-if="linkType(m).kind === 'pending'" class="text-xs text-gray-500">
+                  Moves to type {{ paymentTypeId }} when you press Update on the payment
+                </div>
+                <div v-else-if="linkType(m).kind === 'other'" class="text-xs text-gray-500">
+                  Used by "{{ linkType(m).name }}"
+                </div>
+                <div v-else-if="linkType(m).kind === 'none'" class="text-xs text-red-600">
+                  No payment method uses type {{ m.paymentTypeId
+                  }}<template v-if="hasType">: edit and save to move it to type {{ paymentTypeId }}</template>
+                </div>
               </td>
               <!-- Priority -->
               <td class="p-2 border">
@@ -249,10 +264,12 @@
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { useToast, useModal } from 'vuestic-ui'
+import { classifyLink, fetchOutletMethods, normType, saveWalleeLink, type OutletMethod } from '../walleeLinkTypes'
 
 const props = defineProps<{
   outletId: string
   paymentTypeId: string
+  paymentMethodId?: string
 }>()
 
 const emits = defineEmits(['cancel'])
@@ -266,6 +283,8 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL
 const terminals = ref<any[]>([])
 const mappings = ref<any[]>([])
 const deliveryZones = ref<any[]>([])
+const methods = ref<OutletMethod[]>([])
+const methodsLoaded = ref(false)
 
 const isLoadingTerminals = ref(false)
 const isLoadingMappings = ref(false)
@@ -323,6 +342,16 @@ const fetchDeliveryZones = async () => {
   }
 }
 
+// Without this list a link of another type keeps its type and shows no note
+const fetchMethods = async () => {
+  try {
+    methods.value = await fetchOutletMethods(BASE_URL, props.outletId)
+    methodsLoaded.value = true
+  } catch (e) {
+    methodsLoaded.value = false
+  }
+}
+
 // -----------------------------------------------------------------------
 // COMPUTED OPTIONS
 // -----------------------------------------------------------------------
@@ -346,6 +375,11 @@ const terminalLabel = (val: any) => {
   const id = resolveId(val)
   return terminalOptions.value.find((t) => t.value === id)?.label || id
 }
+
+const hasType = computed(() => !!normType(props.paymentTypeId))
+
+const linkType = (m: any) =>
+  classifyLink(m.paymentTypeId, props.paymentTypeId, methodsLoaded.value ? methods.value : null, props.paymentMethodId)
 
 // -----------------------------------------------------------------------
 // TERMINALS — CREATE
@@ -498,12 +532,22 @@ const cancelEditMapping = (m: any) => {
 const saveMapping = async (m: any) => {
   m._saving = true
   try {
-    await axios.patch(`${BASE_URL}/wallee/zone-mappings/${m._id}`, {
+    // A link of this payment's type, or of no live payment method's type, is saved with this payment's type
+    const kind = linkType(m).kind
+    const adopt = hasType.value && (kind === 'this' || kind === 'none')
+    const how = await saveWalleeLink(BASE_URL, props.outletId, m, {
       deliveryZoneId: m._editData.deliveryZoneId,
       walleeTerminalId: m._editData.walleeTerminalId,
       priority: Number(m._editData.priority),
+      ...(adopt && { paymentTypeId: normType(props.paymentTypeId) }),
     })
-    init({ message: 'Mapping updated!', color: 'success' })
+    init({
+      message:
+        how === 'merged'
+          ? 'Mapping updated: this zone and terminal already had a link of this type, and that one is kept.'
+          : 'Mapping updated!',
+      color: 'success',
+    })
     await fetchMappings()
   } catch (e: any) {
     init({ message: e.response?.data?.message || 'Failed to update mapping', color: 'danger' })
@@ -515,7 +559,7 @@ const saveMapping = async (m: any) => {
 
 const toggleMappingActive = async (m: any, val: boolean) => {
   try {
-    await axios.patch(`${BASE_URL}/wallee/zone-mappings/${m._id}`, { isActive: val })
+    await axios.put(`${BASE_URL}/wallee/zone-mappings/${m._id}`, { isActive: val })
     m.isActive = val
     init({ message: `Mapping ${val ? 'activated' : 'deactivated'}`, color: 'success' })
   } catch (e: any) {
@@ -550,6 +594,7 @@ onMounted(() => {
   fetchTerminals()
   fetchMappings()
   fetchDeliveryZones()
+  fetchMethods()
 })
 </script>
 

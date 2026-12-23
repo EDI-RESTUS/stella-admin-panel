@@ -97,6 +97,7 @@
       v-if="showWalleeConfig"
       :outlet-id="servicesStore.selectedRest"
       :payment-type-id="formData.paymentTypeId"
+      :payment-method-id="formData._id"
       @cancel="showWalleeConfig = false"
     />
 
@@ -117,6 +118,7 @@ import { useForm, useToast } from 'vuestic-ui'
 import { useServiceStore } from '@/stores/services'
 import WalleeConfigModal from './WalleeConfigModal.vue'
 import VivaWalletPOSConfigModal from './VivaWalletPOSConfigModal.vue'
+import { followWalleeLinks } from '../walleeLinkTypes'
 
 const emits = defineEmits(['cancel'])
 const props = defineProps({
@@ -131,6 +133,8 @@ const { init } = useToast()
 const servicesStore = useServiceStore()
 const showWalleeConfig = ref(false)
 const showVivaWalletPOSConfig = ref(false)
+// The payment type as saved, to move a WalleePOS method's links when Update changes it
+const loadedTypeId = ref('')
 
 // Form data
 const formData = ref({
@@ -195,6 +199,7 @@ const getPaymentconfig = () => {
         .get(`${url}/payments/${props.selectedPayment._id}`)
         .then((response) => {
           formData.value = response.data.data
+          loadedTypeId.value = String(response.data.data?.paymentTypeId ?? '')
           const selected = paymentOptions.value.find((a) => a.paymentMethodName === formData.value.paymentGateway)
           selected?.inputConfig.forEach((e) => {
             e.value = response.data.data.paymentGatewayConfig?.[e.name] || ''
@@ -261,6 +266,15 @@ const submit = async () => {
       if (props.selectedPayment && data._id) {
         await axios.patch(`${url}/payments/${data._id}`, data)
         init({ message: "You've successfully updated a payment", color: 'success' })
+        await followWalleeLinks({
+          baseUrl: url,
+          outletId: servicesStore.selectedRest,
+          methodId: data._id,
+          gateway: data.paymentGateway,
+          fromType: loadedTypeId.value,
+          toType: data.paymentTypeId,
+          toast: init,
+        })
       } else {
         delete data._id
         await axios.post(`${url}/payments`, data)
