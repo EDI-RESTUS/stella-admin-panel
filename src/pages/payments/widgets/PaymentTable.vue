@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ref, computed, toRef, watch } from 'vue'
 import { useServiceStore } from '@/stores/services'
 import axios from 'axios'
+import { followWalleeLinks } from '../walleeLinkTypes'
 const emits = defineEmits(['getPayments', 'editPayment', 'addPayment'])
 const props = defineProps({
   items: {
@@ -46,13 +47,31 @@ async function updateData(rowData) {
   }
   await axios
     .patch(`${url}/payments/${rowData._id}`, data)
-    .then(() => {
+    .then(async () => {
       init({ message: "You've successfully updated a payment", color: 'success' })
+      // A WalleePOS method's links carry its payment type: they move with it (reports, never throws)
+      if (!data.isDeleted && rowData.typeBeforeEdit !== undefined) {
+        await followWalleeLinks({
+          baseUrl: url,
+          outletId: servicesStore.selectedRest,
+          methodId: rowData._id,
+          gateway: rowData.paymentGateway,
+          fromType: rowData.typeBeforeEdit,
+          toType: rowData.paymentTypeId,
+          toast: init,
+        })
+      }
       emits('getPayments')
     })
     .catch((err) => {
       init({ message: err.response.data.message, color: 'danger' })
     })
+}
+
+// The type as saved, kept until the list reloads (also after a failed save)
+function startEditType(rowData) {
+  if (rowData.typeBeforeEdit === undefined) rowData.typeBeforeEdit = rowData.paymentTypeId
+  rowData.editPaymentTypeId = true
 }
 
 const onButtonPaymentDelete = async (payload) => {
@@ -108,7 +127,7 @@ const items = toRef(props, 'items')
       </template>
       <template #cell(paymentTypeId)="{ rowData }">
         <div class="table-cell-content">
-          <div v-if="!rowData.editPaymentTypeId" @click="rowData.editPaymentTypeId = true">
+          <div v-if="!rowData.editPaymentTypeId" @click="startEditType(rowData)">
             {{ rowData.paymentTypeId }}
           </div>
           <input
